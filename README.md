@@ -99,6 +99,8 @@ lib/
 > Aplikasi dijalankan di Android. Fitur foto dari galeri tidak didukung di Flutter Web.
 
 ## LINK
-**Versi UTS:* https://github.com/mursiyahdwierlenaaa/UTS-MOBILE-PROGRAMMING-JajanYuk
-**Desain Figma:* https://www.figma.com/design/9ZcrPLLjMeSNTkiJMfh7YZ/UTS-MOBILE-PROGRAMMING
-**Presentasi UTS:* https://youtu.be/yeiBqTCURRo?si=XLYsyUL7mTN6Mrt9
+*Versi UTS:* https://github.com/mursiyahdwierlenaaa/UTS-MOBILE-PROGRAMMING-JajanYuk
+
+*Desain Figma:* https://www.figma.com/design/9ZcrPLLjMeSNTkiJMfh7YZ/UTS-MOBILE-PROGRAMMING
+
+*Presentasi UTS:* https://youtu.be/yeiBqTCURRo?si=XLYsyUL7mTN6Mrt9
