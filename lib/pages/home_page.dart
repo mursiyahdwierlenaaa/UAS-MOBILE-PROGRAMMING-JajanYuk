@@ -1,24 +1,130 @@
 
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
-import 'favorite_page.dart';
+import '../models/meal.dart';
+import '../services/favorite_service.dart';
+import '../services/meal_service.dart';
+import '../services/timer_service.dart';
 import 'profile_page.dart';
+import 'recipe_detail_page.dart';
 import 'recipe_list_page.dart';
+import 'timer_page.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
-  void _openRecipeList(BuildContext context) {
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  final MealService _mealService = MealService();
+  final Random _random = Random();
+
+  // Data Beranda yang diambil otomatis dari TheMealDB API.
+  List<Meal> _allDesserts = [];
+  Meal? _featured;
+  Meal? _featuredDetail;
+  List<Meal> _recommendations = [];
+
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  // Ikon untuk setiap kategori dessert.
+  static const Map<String, IconData> _categoryIcons = {
+    'Cake': Icons.cake_outlined,
+    'Cookies': Icons.cookie_outlined,
+    'Donut': Icons.donut_large_rounded,
+    'Pudding': Icons.icecream_outlined,
+    'Brownies': Icons.bakery_dining_outlined,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHomeData();
+  }
+
+  // Mengambil daftar dessert dari API, lalu memilih resep secara acak.
+  Future<void> _loadHomeData() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final desserts = await _mealService.fetchDesserts();
+      if (!mounted) return;
+
+      if (desserts.isEmpty) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Belum ada resep dari API.';
+        });
+        return;
+      }
+
+      _allDesserts = desserts;
+      await _pickRandomRecipes();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = 'Resep gagal dimuat. Periksa koneksi internet.';
+      });
+    }
+  }
+
+  // Mengacak resep unggulan dan rekomendasi tanpa mengambil ulang daftar.
+  Future<void> _pickRandomRecipes() async {
+    if (_allDesserts.isEmpty) return;
+
+    final shuffled = List<Meal>.from(_allDesserts)..shuffle(_random);
+    final featured = shuffled.first;
+
+    setState(() {
+      _featured = featured;
+      _featuredDetail = null;
+      _recommendations = shuffled.skip(1).take(6).toList();
+      _isLoading = false;
+      _errorMessage = null;
+    });
+
+    // Detail resep unggulan diambil untuk menampilkan jumlah bahan.
+    try {
+      final detail = await _mealService.fetchMealDetails(featured.id);
+      if (!mounted || _featured?.id != featured.id) return;
+      setState(() => _featuredDetail = detail);
+    } catch (_) {
+      // Jika gagal, kartu tetap tampil tanpa informasi tambahan.
+    }
+  }
+
+  int _countCategory(String category) {
+    return _allDesserts.where((meal) => meal.matchesCategory(category)).length;
+  }
+
+  // Menentukan label kategori untuk kartu resep.
+  String _categoryLabel(Meal meal) {
+    for (final category in Meal.subCategories) {
+      if (meal.matchesCategory(category)) return category;
+    }
+    return 'Dessert';
+  }
+
+  void _openRecipeList({String category = 'All'}) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => const RecipeListPage(),
+        builder: (context) => RecipeListPage(initialCategory: category),
       ),
     );
   }
 
-  void _openProfile(BuildContext context) {
+  void _openProfile() {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -27,13 +133,23 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  void _openFavorites(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const FavoritePage(),
-      ),
-    );
+  Future<void> _toggleFavorite(Meal meal) async {
+    final wasFavorite = FavoriteService.instance.isFavorite(meal.id);
+    await FavoriteService.instance.toggleFavorite(meal);
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            wasFavorite
+                ? 'Resep dihapus dari Favorit'
+                : 'Resep ditambahkan ke Favorit',
+          ),
+          backgroundColor: AppColors.maroon,
+        ),
+      );
   }
 
   @override
@@ -41,52 +157,62 @@ class HomePage extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
-        child: ListView(
-          key: const PageStorageKey('jajanyuk_home'),
-          primary: true,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-          children: [
-            _buildHeader(context),
-            const SizedBox(height: 28),
-            _buildGreeting(),
-            const SizedBox(height: 24),
-            _buildSearchBar(context),
-            const SizedBox(height: 30),
-            _buildFeaturedRecipe(context),
-            const SizedBox(height: 30),
-            _buildSectionHeader(
-              context: context,
-              title: 'Kategori Pilihan',
-              action: 'Lihat semua',
-            ),
-            const SizedBox(height: 12),
-            _buildCategories(context),
-            const SizedBox(height: 28),
-            _buildSectionHeader(
-              context: context,
-              title: 'Rekomendasi Untukmu',
-              action: 'Lihat Semua',
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Dipilih sesuai selera manismu',
-              style: TextStyle(
-                color: AppColors.brown,
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 14),
-            _buildRecommendations(context),
-            const SizedBox(height: 20),
-          ],
+        child: RefreshIndicator(
+          color: AppColors.maroon,
+          onRefresh: _loadHomeData,
+          child: ListView(
+            key: const PageStorageKey('jajanyuk_home'),
+            primary: true,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+            children: [
+              _buildHeader(),
+              const SizedBox(height: 28),
+              _buildGreeting(),
+              const SizedBox(height: 24),
+              _buildSearchBar(),
+              const SizedBox(height: 30),
+              if (_isLoading)
+                _buildLoading()
+              else if (_errorMessage != null)
+                _buildError()
+              else ...[
+                _buildFeaturedRecipe(),
+                const SizedBox(height: 30),
+                _buildSectionHeader(
+                  title: 'Kategori Pilihan',
+                  action: 'Lihat semua',
+                  onTap: _openRecipeList,
+                ),
+                const SizedBox(height: 12),
+                _buildCategories(),
+                const SizedBox(height: 28),
+                _buildSectionHeader(
+                  title: 'Rekomendasi Untukmu',
+                  action: 'Acak lagi',
+                  onTap: _pickRandomRecipes,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Berganti otomatis setiap kali dibuka',
+                  style: TextStyle(
+                    color: AppColors.brown,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _buildRecommendations(),
+              ],
+              const SizedBox(height: 20),
+            ],
+          ),
         ),
       ),
     );
   }
 
   // Header aplikasi.
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader() {
     return Row(
       children: [
         Container(
@@ -125,24 +251,40 @@ class HomePage extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Fitur notifikasi belum tersedia.',
+        // Lonceng membuka Timer Masak.
+        // Titik merah muncul saat timer sedang berjalan.
+        AnimatedBuilder(
+          animation: TimerService.instance,
+          builder: (context, _) {
+            final isRunning = TimerService.instance.isRunning;
+
+            return IconButton(
+              tooltip: 'Timer Masak',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const TimerPage(),
+                  ),
+                );
+              },
+              icon: Badge(
+                isLabelVisible: isRunning,
+                smallSize: 9,
+                backgroundColor: Colors.red,
+                child: Icon(
+                  isRunning
+                      ? Icons.notifications_active_rounded
+                      : Icons.notifications_none_rounded,
+                  color: AppColors.brown,
+                  size: 25,
                 ),
               ),
             );
           },
-          icon: const Icon(
-            Icons.notifications_none_rounded,
-            color: AppColors.brown,
-            size: 25,
-          ),
         ),
         GestureDetector(
-          onTap: () => _openProfile(context),
+          onTap: _openProfile,
           child: const CircleAvatar(
             radius: 22,
             backgroundColor: AppColors.brown,
@@ -186,28 +328,23 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  // Kolom pencarian.
-  Widget _buildSearchBar(BuildContext context) {
+  // Kolom pencarian, membuka halaman Resep.
+  Widget _buildSearchBar() {
     return Material(
       color: AppColors.cream,
       borderRadius: BorderRadius.circular(24),
       child: InkWell(
-        onTap: () => _openRecipeList(context),
+        onTap: _openRecipeList,
         borderRadius: BorderRadius.circular(24),
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: AppColors.lightBrown,
-            ),
+            border: Border.all(color: AppColors.lightBrown),
           ),
           child: Row(
             children: [
-              const Icon(
-                Icons.search_rounded,
-                color: AppColors.brown,
-              ),
+              const Icon(Icons.search_rounded, color: AppColors.brown),
               const SizedBox(width: 12),
               const Expanded(
                 child: Text(
@@ -239,8 +376,70 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  // Resep unggulan.
-  Widget _buildFeaturedRecipe(BuildContext context) {
+  // Tampilan saat data sedang dimuat.
+  Widget _buildLoading() {
+    return const SizedBox(
+      height: 250,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: AppColors.maroon),
+            SizedBox(height: 12),
+            Text(
+              'Memuat resep dari TheMealDB...',
+              style: TextStyle(color: AppColors.brown, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Tampilan saat data gagal dimuat.
+  Widget _buildError() {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.lightBrown.withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.wifi_off_rounded,
+            color: AppColors.maroon,
+            size: 42,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _errorMessage ?? 'Terjadi kesalahan.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.brown),
+          ),
+          const SizedBox(height: 14),
+          ElevatedButton(
+            onPressed: _loadHomeData,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.maroon,
+              foregroundColor: AppColors.cream,
+            ),
+            child: const Text('Coba Lagi'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Resep unggulan yang dipilih acak dari API.
+  Widget _buildFeaturedRecipe() {
+    final featured = _featured!;
+    final detail = _featuredDetail;
+    final info = detail == null
+        ? 'Memuat informasi resep...'
+        : '${detail.ingredients.length} bahan'
+            '${detail.youtube.isNotEmpty ? ' • ada video' : ''}';
+
     return Container(
       height: 250,
       clipBehavior: Clip.antiAlias,
@@ -258,21 +457,41 @@ class HomePage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text(
-                    'RESEP HARI INI',
-                    style: TextStyle(
-                      color: AppColors.maroon,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1,
-                    ),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'RESEP HARI INI',
+                          style: TextStyle(
+                            color: AppColors.maroon,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: 'Acak resep',
+                          onPressed: _pickRandomRecipes,
+                          icon: const Icon(
+                            Icons.shuffle_rounded,
+                            color: AppColors.maroon,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Chocolate Lava Cake',
+                  const SizedBox(height: 8),
+                  Text(
+                    featured.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: AppColors.maroon,
                       fontSize: 22,
                       height: 1.15,
@@ -280,16 +499,19 @@ class HomePage extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 9),
-                  const Text(
-                    'Lembut di luar, lumer di tengah.',
-                    style: TextStyle(
+                  Text(
+                    info,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
                       color: AppColors.brown,
                       fontSize: 12,
                     ),
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton(
-                    onPressed: () => _openRecipeList(context),
+                    onPressed: () =>
+                        openRecipeDetailById(context, featured.id),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.maroon,
                       foregroundColor: AppColors.cream,
@@ -311,7 +533,7 @@ class HomePage extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: ClipOval(
                 child: Image.network(
-                  'https://www.themealdb.com/images/media/meals/tqtywx1468317395.jpg',
+                  featured.thumbnail,
                   fit: BoxFit.cover,
                   width: double.infinity,
                   height: double.infinity,
@@ -335,11 +557,11 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  // Judul bagian dan tombol lihat semua.
+  // Judul bagian dan tombol aksi.
   Widget _buildSectionHeader({
-    required BuildContext context,
     required String title,
     required String action,
+    required VoidCallback onTap,
   }) {
     return Row(
       children: [
@@ -354,7 +576,7 @@ class HomePage extends StatelessWidget {
           ),
         ),
         TextButton(
-          onPressed: () => _openRecipeList(context),
+          onPressed: onTap,
           style: TextButton.styleFrom(
             foregroundColor: AppColors.maroon,
             padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -368,79 +590,42 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  // Daftar kategori.
-  Widget _buildCategories(BuildContext context) {
+  // Daftar kategori beserta jumlah resep dari API.
+  Widget _buildCategories() {
     return SizedBox(
-      height: 122,
+      height: 132,
       child: ListView(
         primary: false,
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        children: [
-          _CategoryCard(
-            icon: Icons.cake_outlined,
-            title: 'Cake',
-            onTap: () => _openRecipeList(context),
-          ),
-          _CategoryCard(
-            icon: Icons.cookie_outlined,
-            title: 'Cookies',
-            onTap: () => _openRecipeList(context),
-          ),
-          _CategoryCard(
-            icon: Icons.cake_rounded,
-            title: 'Donat',
-            onTap: () => _openRecipeList(context),
-          ),
-          _CategoryCard(
-            icon: Icons.access_time_rounded,
-            title: 'Cepat',
-            onTap: () => _openRecipeList(context),
-          ),
-          _CategoryCard(
-            icon: Icons.play_circle_outline_rounded,
-            title: 'Trending',
-            onTap: () => _openRecipeList(context),
-          ),
-        ],
+        children: Meal.subCategories.map((category) {
+          return _CategoryCard(
+            icon: _categoryIcons[category] ?? Icons.cake_outlined,
+            title: category,
+            subtitle: '${_countCategory(category)} resep',
+            onTap: () => _openRecipeList(category: category),
+          );
+        }).toList(),
       ),
     );
   }
 
-  // Daftar rekomendasi resep.
-  Widget _buildRecommendations(BuildContext context) {
+  // Daftar rekomendasi resep acak dari API.
+  Widget _buildRecommendations() {
     return SizedBox(
       height: 222,
       child: ListView(
         primary: false,
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        children: [
-          _RecipeCard(
-            title: 'Chocolate Cake',
-            category: 'Cake',
-            cookingTime: '45 menit',
-            imageUrl:
-            'https://www.themealdb.com/images/media/meals/tqtywx1468317395.jpg',
-            onTap: () => _openRecipeList(context),
-          ),
-          _RecipeCard(
-            title: 'Brownies Fudgy',
-            category: 'Brownies',
-            cookingTime: '45 menit',
-            imageUrl:
-            'https://www.themealdb.com/images/media/meals/xvsurr1511719182.jpg',
-            onTap: () => _openRecipeList(context),
-          ),
-          _RecipeCard(
-            title: 'Chocolate Chip Cookies',
-            category: 'Cookies',
-            cookingTime: '30 menit',
-            imageUrl:
-            'https://www.themealdb.com/images/media/meals/1548772327.jpg',
-            onTap: () => _openRecipeList(context),
-          ),
-        ],
+        children: _recommendations.map((meal) {
+          return _RecipeCard(
+            meal: meal,
+            category: _categoryLabel(meal),
+            onTap: () => openRecipeDetailById(context, meal.id),
+            onFavorite: () => _toggleFavorite(meal),
+          );
+        }).toList(),
       ),
     );
   }
@@ -450,11 +635,13 @@ class HomePage extends StatelessWidget {
 class _CategoryCard extends StatelessWidget {
   final IconData icon;
   final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
   const _CategoryCard({
     required this.icon,
     required this.title,
+    required this.subtitle,
     required this.onTap,
   });
 
@@ -493,11 +680,7 @@ class _CategoryCard extends StatelessWidget {
                     color: AppColors.lightBrown.withValues(alpha: 0.55),
                     borderRadius: BorderRadius.circular(17),
                   ),
-                  child: Icon(
-                    icon,
-                    color: AppColors.maroon,
-                    size: 23,
-                  ),
+                  child: Icon(icon, color: AppColors.maroon, size: 23),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -508,6 +691,15 @@ class _CategoryCard extends StatelessWidget {
                     color: AppColors.brown,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: AppColors.brown.withValues(alpha: 0.75),
+                    fontSize: 10,
                   ),
                 ),
               ],
@@ -521,18 +713,16 @@ class _CategoryCard extends StatelessWidget {
 
 // Kartu rekomendasi resep.
 class _RecipeCard extends StatelessWidget {
-  final String title;
+  final Meal meal;
   final String category;
-  final String cookingTime;
-  final String imageUrl;
   final VoidCallback onTap;
+  final VoidCallback onFavorite;
 
   const _RecipeCard({
-    required this.title,
+    required this.meal,
     required this.category,
-    required this.cookingTime,
-    required this.imageUrl,
     required this.onTap,
+    required this.onFavorite,
   });
 
   @override
@@ -570,7 +760,7 @@ class _RecipeCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       Image.network(
-                        imageUrl,
+                        meal.thumbnail,
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) {
                           return Container(
@@ -588,9 +778,7 @@ class _RecipeCard extends StatelessWidget {
                         top: 9,
                         left: 9,
                         child: Container(
-                          constraints: const BoxConstraints(
-                            maxWidth: 100,
-                          ),
+                          constraints: const BoxConstraints(maxWidth: 100),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 5,
@@ -611,23 +799,34 @@ class _RecipeCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const Positioned(
+                      Positioned(
                         top: 8,
                         right: 8,
-                        child: SizedBox(
-                          width: 34,
-                          height: 34,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
+                        child: AnimatedBuilder(
+                          animation: FavoriteService.instance,
+                          builder: (context, _) {
+                            final isFavorite =
+                                FavoriteService.instance.isFavorite(meal.id);
+                            return Material(
                               color: AppColors.cream,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.favorite_border_rounded,
-                              size: 19,
-                              color: AppColors.maroon,
-                            ),
-                          ),
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: onFavorite,
+                                child: SizedBox(
+                                  width: 34,
+                                  height: 34,
+                                  child: Icon(
+                                    isFavorite
+                                        ? Icons.favorite_rounded
+                                        : Icons.favorite_border_rounded,
+                                    size: 19,
+                                    color: AppColors.maroon,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -640,7 +839,7 @@ class _RecipeCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          title,
+                          meal.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -651,17 +850,17 @@ class _RecipeCard extends StatelessWidget {
                           ),
                         ),
                         const Spacer(),
-                        Row(
+                        const Row(
                           children: [
-                            const Icon(
-                              Icons.access_time_rounded,
+                            Icon(
+                              Icons.menu_book_outlined,
                               color: AppColors.brown,
                               size: 14,
                             ),
-                            const SizedBox(width: 5),
+                            SizedBox(width: 5),
                             Text(
-                              cookingTime,
-                              style: const TextStyle(
+                              'Lihat resep',
+                              style: TextStyle(
                                 color: AppColors.brown,
                                 fontSize: 10,
                               ),

@@ -5,9 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/app_colors.dart';
+import '../models/meal.dart';
+import '../services/recipe_service.dart';
 
 class AddRecipePage extends StatefulWidget {
-  const AddRecipePage({super.key});
+  // [EDIT] Resep yang ingin diedit.
+  // Jika null, halaman berfungsi sebagai Tambah Resep biasa.
+  final Meal? recipeToEdit;
+
+  const AddRecipePage({
+    super.key,
+    this.recipeToEdit,
+  });
 
   @override
   State<AddRecipePage> createState() => _AddRecipePageState();
@@ -30,6 +39,12 @@ class _AddRecipePageState extends State<AddRecipePage> {
   File? _selectedImage;
   bool _isPickingImage = false;
 
+  // Penanda saat resep sedang disimpan.
+  bool _isPublishing = false;
+
+  // Bertambah setiap formulir dikosongkan, agar dropdown ikut ter-reset.
+  int _formResetCount = 0;
+
   final List<String> _categories = [
     'Cake',
     'Cookies',
@@ -41,6 +56,37 @@ class _AddRecipePageState extends State<AddRecipePage> {
     'Minuman',
     'Lainnya',
   ];
+
+  // [EDIT] true jika halaman dibuka untuk mengedit resep.
+  bool get _isEditing => widget.recipeToEdit != null;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // [EDIT] Isi formulir dengan data resep yang akan diedit.
+    final recipe = widget.recipeToEdit;
+    if (recipe != null) {
+      _nameController.text = recipe.name;
+      _descriptionController.text = recipe.description;
+      _ingredientsController.text = recipe.ingredients
+          .map((item) => [item['measure'] ?? '', item['name'] ?? '']
+          .where((value) => value.trim().isNotEmpty)
+          .join(' '))
+          .join('\n');
+      _stepsController.text = recipe.instructions;
+      _durationController.text = '${recipe.cookingTime}';
+      _servingsController.text = '${recipe.servings}';
+      _videoController.text = recipe.youtube;
+
+      _selectedCategory =
+      _categories.contains(recipe.category) ? recipe.category : null;
+
+      if (recipe.thumbnail.isNotEmpty) {
+        _selectedImage = File(recipe.thumbnail);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -135,13 +181,85 @@ class _AddRecipePageState extends State<AddRecipePage> {
     );
   }
 
-  void _publishRecipe() {
+  // Menyimpan resep baru, atau menyimpan perubahan jika sedang mengedit.
+  Future<void> _publishRecipe() async {
+    if (_isPublishing) return;
     if (!_validateForm()) return;
 
-    // Penyimpanan permanen belum dihubungkan ke database.
-    _showMessage(
-      'Formulir valid. Fitur penyimpanan resep belum terhubung.',
+    setState(() => _isPublishing = true);
+
+    // Setiap baris bahan menjadi satu item bahan.
+    final ingredients = _ingredientsController.text
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .map((line) => {'name': line, 'measure': ''})
+        .toList();
+
+    final recipe = Meal(
+      // [EDIT] Saat mengedit, ID lama dipakai lagi agar resepnya diganti.
+      id: _isEditing
+          ? widget.recipeToEdit!.id
+          : 'user_${DateTime.now().millisecondsSinceEpoch}',
+      name: _nameController.text.trim(),
+      thumbnail: _selectedImage?.path ?? '',
+      category: _selectedCategory!,
+      instructions: _stepsController.text.trim(),
+      youtube: _videoController.text.trim(),
+      ingredients: ingredients,
+      description: _descriptionController.text.trim(),
+      cookingTime: int.parse(_durationController.text.trim()),
+      servings: int.parse(_servingsController.text.trim()),
+      isUserRecipe: true,
     );
+
+    try {
+      // [EDIT] Mode edit: perbarui resep, lalu kembali ke halaman sebelumnya.
+      if (_isEditing) {
+        final navigator = Navigator.of(context);
+        final messenger = ScaffoldMessenger.of(context);
+
+        await RecipeService.instance.updateRecipe(recipe);
+
+        navigator.pop();
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Perubahan resep berhasil disimpan.'),
+            backgroundColor: AppColors.maroon,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      // Mode tambah: simpan resep baru.
+      await RecipeService.instance.addRecipe(recipe);
+      if (!mounted) return;
+
+      _resetForm();
+      _showMessage('Resep berhasil dipublikasikan! Cek di halaman Resep.');
+    } catch (_) {
+      if (mounted) _showMessage('Gagal menyimpan resep. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => _isPublishing = false);
+    }
+  }
+
+  // Mengosongkan formulir setelah resep berhasil disimpan.
+  void _resetForm() {
+    _nameController.clear();
+    _descriptionController.clear();
+    _ingredientsController.clear();
+    _stepsController.clear();
+    _videoController.clear();
+    _durationController.text = '45';
+    _servingsController.text = '6';
+
+    setState(() {
+      _selectedCategory = null;
+      _selectedImage = null;
+      _formResetCount++;
+    });
   }
 
   Widget _buildLabel(String text) {
@@ -303,6 +421,17 @@ class _AddRecipePageState extends State<AddRecipePage> {
               Image.file(
                 _selectedImage!,
                 fit: BoxFit.cover,
+                // [EDIT] Jika foto lama sudah tidak ada di HP,
+                // tampilkan ikon sebagai pengganti.
+                errorBuilder: (_, _, _) => Container(
+                  color: AppColors.lightBrown,
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.cake_outlined,
+                    color: AppColors.maroon,
+                    size: 42,
+                  ),
+                ),
               ),
               Positioned(
                 right: 8,
@@ -331,6 +460,14 @@ class _AddRecipePageState extends State<AddRecipePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.cream,
+      // [EDIT] Mode edit punya AppBar dengan tombol kembali.
+      appBar: _isEditing
+          ? AppBar(
+        backgroundColor: AppColors.cream,
+        foregroundColor: AppColors.maroon,
+        elevation: 0,
+      )
+          : null,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 24, 20, 30),
@@ -339,19 +476,22 @@ class _AddRecipePageState extends State<AddRecipePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Tambah Resep',
-                  style: TextStyle(
+                // [EDIT] Judul menyesuaikan mode.
+                Text(
+                  _isEditing ? 'Edit Resep' : 'Tambah Resep',
+                  style: const TextStyle(
                     color: AppColors.maroon,
                     fontSize: 26,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Bagikan kreasi dessert terbaikmu '
+                Text(
+                  _isEditing
+                      ? 'Perbarui informasi resep buatanmu.'
+                      : 'Bagikan kreasi dessert terbaikmu '
                       'dengan komunitas JajanYuk.',
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: AppColors.brown,
                     fontSize: 13,
                     height: 1.5,
@@ -394,7 +534,8 @@ class _AddRecipePageState extends State<AddRecipePage> {
                       const SizedBox(height: 22),
                       _buildLabel('Kategori'),
                       DropdownButtonFormField<String>(
-                        value: _selectedCategory,
+                        key: ValueKey('kategori_$_formResetCount'),
+                        initialValue: _selectedCategory,
                         isExpanded: true,
                         decoration: _inputDecoration('Pilih kategori'),
                         icon: const Icon(
@@ -495,7 +636,7 @@ class _AddRecipePageState extends State<AddRecipePage> {
                           Expanded(
                             flex: 1,
                             child: ElevatedButton(
-                              onPressed: _publishRecipe,
+                              onPressed: _isPublishing ? null : _publishRecipe,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.maroon,
                                 foregroundColor: AppColors.cream,
@@ -505,10 +646,22 @@ class _AddRecipePageState extends State<AddRecipePage> {
                                   borderRadius: BorderRadius.circular(18),
                                 ),
                               ),
-                              child: const Text(
-                                'Publikasikan',
+                              child: _isPublishing
+                                  ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.cream,
+                                ),
+                              )
+                                  : Text(
+                                // [EDIT] Teks tombol menyesuaikan mode.
+                                _isEditing
+                                    ? 'Simpan Perubahan'
+                                    : 'Publikasikan',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),

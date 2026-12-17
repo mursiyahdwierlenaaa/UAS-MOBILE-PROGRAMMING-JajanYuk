@@ -3,7 +3,88 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_colors.dart';
+import '../models/meal.dart';
+import '../services/meal_service.dart';
 import '../services/translation_service.dart';
+import '../widgets/meal_image.dart';
+import 'timer_page.dart';
+
+// Mengambil detail resep dari API berdasarkan ID,
+// lalu membuka halaman Detail Resep.
+Future<void> openRecipeDetailById(BuildContext context, String id) async {
+  final navigator = Navigator.of(context);
+  final rootNavigator = Navigator.of(context, rootNavigator: true);
+  final messenger = ScaffoldMessenger.of(context);
+
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const Center(
+      child: CircularProgressIndicator(color: AppColors.maroon),
+    ),
+  );
+
+  try {
+    final detail = await MealService().fetchMealDetails(id);
+
+    // Tutup indikator loading.
+    rootNavigator.pop();
+
+    final steps = detail.instructions
+        .split(RegExp(r'\r?\n+'))
+        .map((step) => step.trim())
+        .where((step) => step.isNotEmpty)
+        .toList();
+
+    await navigator.push(
+      MaterialPageRoute(
+        builder: (_) => RecipeDetailPage(
+          id: detail.id,
+          name: detail.name,
+          category: detail.category,
+          imageUrl: detail.thumbnail,
+          description: detail.instructions,
+          cookingTime: 'Lihat langkah memasak',
+          servings: 4,
+          ingredients: detail.ingredients,
+          steps: steps,
+          youtubeUrl: detail.youtube.isEmpty ? null : detail.youtube,
+          cookingTip: 'Siapkan semua bahan sebelum mulai memasak.',
+        ),
+      ),
+    );
+  } catch (_) {
+    rootNavigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Gagal membuka detail resep. Periksa koneksi internet.'),
+        backgroundColor: AppColors.maroon,
+      ),
+    );
+  }
+}
+// Membuka detail resep buatan pengguna (tanpa memanggil API).
+void openUserRecipeDetail(BuildContext context, Meal recipe) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => RecipeDetailPage(
+        id: recipe.id,
+        name: recipe.name,
+        category: recipe.category,
+        imageUrl: recipe.thumbnail,
+        description: recipe.description,
+        cookingTime: '${recipe.cookingTime} menit',
+        servings: recipe.servings,
+        ingredients: recipe.ingredients,
+        steps: recipe.steps,
+        youtubeUrl: recipe.youtube.isEmpty ? null : recipe.youtube,
+        cookingTip: 'Resep ini dibuat sendiri oleh pengguna JajanYuk.',
+        isUserRecipe: true,
+      ),
+    ),
+  );
+}
 
 class RecipeDetailPage extends StatefulWidget {
   final String id;
@@ -17,6 +98,7 @@ class RecipeDetailPage extends StatefulWidget {
   final List<String> steps;
   final String? youtubeUrl;
   final String cookingTip;
+  final bool isUserRecipe;
 
   const RecipeDetailPage({
     super.key,
@@ -31,6 +113,7 @@ class RecipeDetailPage extends StatefulWidget {
     required this.steps,
     this.youtubeUrl,
     required this.cookingTip,
+    this.isUserRecipe = false,
   });
 
   @override
@@ -56,6 +139,7 @@ class _RecipeDetailPageState extends State<RecipeDetailPage> {
         .where((step) => step.isNotEmpty)
         .toList();
 
+    // Lewati terjemahan untuk resep buatan pengguna
     if (sourceSteps.isEmpty) {
       if (!mounted) return;
       setState(() {
@@ -66,7 +150,18 @@ class _RecipeDetailPageState extends State<RecipeDetailPage> {
       return;
     }
 
+    // Resep buatan pengguna sudah berbahasa Indonesia, tidak perlu diterjemahkan.
+    if (widget.isUserRecipe) {
+      setState(() {
+        _displaySteps = sourceSteps;
+        _translationAvailable = true;
+        _isTranslating = false;
+      });
+      return;
+    }
+
     try {
+
       final translatedSteps =
       await TranslationService.instance.translateSteps(sourceSteps);
 
@@ -130,6 +225,21 @@ class _RecipeDetailPageState extends State<RecipeDetailPage> {
     } finally {
       if (mounted) setState(() => _openingVideo = false);
     }
+  }
+  // Membuka Timer Masak dengan durasi dari resep.
+  void _openTimer() {
+    final match = RegExp(r'\d+').firstMatch(widget.cookingTime);
+    final minutes = match != null ? int.parse(match.group(0)!) : 15;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => TimerPage(
+          initialMinutes: minutes,
+          label: widget.name,
+        ),
+      ),
+    );
   }
 
   void _showMessage(String message) {
@@ -214,21 +324,12 @@ class _RecipeDetailPageState extends State<RecipeDetailPage> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 28),
         children: [
+          // gambar di bagian atas halaman
           AspectRatio(
             aspectRatio: 16 / 10,
-            child: Image.network(
-              widget.imageUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
-                color: AppColors.lightBrown,
-                child: const Icon(
-                  Icons.cake_outlined,
-                  size: 64,
-                  color: AppColors.maroon,
-                ),
-              ),
-            ),
+            child: MealImage(path: widget.imageUrl, iconSize: 64),
           ),
+
           Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -264,7 +365,17 @@ class _RecipeDetailPageState extends State<RecipeDetailPage> {
                     Expanded(child: Text(widget.cookingTime)),
                   ],
                 ),
+                // tampilkan resep buatan pengguna
                 const SizedBox(height: 24),
+                if (widget.isUserRecipe && widget.description.isNotEmpty) ...[
+                  _sectionTitle('Deskripsi'),
+                  const SizedBox(height: 10),
+                  Text(
+                    widget.description,
+                    style: const TextStyle(height: 1.5),
+                  ),
+                  const SizedBox(height: 24),
+                ],
                 _sectionTitle('Bahan-bahan'),
                 const SizedBox(height: 10),
                 if (widget.ingredients.isEmpty)
@@ -274,7 +385,11 @@ class _RecipeDetailPageState extends State<RecipeDetailPage> {
                     final name = ingredient['name'] ?? '';
                     final measure = ingredient['measure'] ?? '';
 
-                    final translatedName = _translateIngredient(name);
+                    // lewati terjemahan nama bahan bahan
+                    final translatedName = widget.isUserRecipe
+                        ? name
+                        : _translateIngredient(name);
+
                     final text = [
                       measure.trim(),
                       translatedName.trim(),
@@ -392,6 +507,23 @@ class _RecipeDetailPageState extends State<RecipeDetailPage> {
                   ),
                 ),
                 const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _openTimer,
+                    icon: const Icon(Icons.timer_outlined),
+                    label: const Text('Mulai Timer Memasak'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.maroon,
+                      side: const BorderSide(color: AppColors.maroon),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(

@@ -6,10 +6,13 @@ plugins {
 
 android {
     namespace = "com.example.jajan_yuk"
-    compileSdk = flutter.compileSdkVersion
+    // [NOTIF] Paket flutter_local_notifications butuh compileSdk minimal 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // [NOTIF] Wajib untuk paket flutter_local_notifications.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -46,4 +49,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// [NOTIF] Library pendukung desugaring.
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

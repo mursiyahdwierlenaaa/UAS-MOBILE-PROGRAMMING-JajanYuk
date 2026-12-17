@@ -25,7 +25,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     const RecipeListPage(),
     const AddRecipePage(),
     const FavoritePage(),
-    const ProfilePage(),
+    ProfilePage(onAddRecipe: () => _onItemTapped(2)),
   ];
 
   void _onItemTapped(int index) {

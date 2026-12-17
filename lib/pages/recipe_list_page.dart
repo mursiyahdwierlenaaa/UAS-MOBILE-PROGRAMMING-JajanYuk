@@ -5,10 +5,18 @@ import '../core/app_colors.dart';
 import '../models/meal.dart';
 import '../services/favorite_service.dart';
 import '../services/meal_service.dart';
+import '../services/recipe_service.dart';
+import '../widgets/meal_image.dart';
 
 
 class RecipeListPage extends StatefulWidget {
-  const RecipeListPage({super.key});
+  // Kategori awal yang dipilih, misalnya saat dibuka dari Beranda.
+  final String initialCategory;
+
+  const RecipeListPage({
+    super.key,
+    this.initialCategory = 'All',
+  });
 
   @override
   State<RecipeListPage> createState() => _RecipeListPageState();
@@ -21,27 +29,35 @@ class _RecipeListPageState extends State<RecipeListPage> {
 
   late Future<List<Meal>> _recipesFuture;
 
-  String _selectedCategory = 'All';
+  late String _selectedCategory;
 
   final List<String> _categories = [
     'All',
-    'Cake',
-    'Cookies',
-    'Donut',
-    'Pudding',
-    'Brownies',
+    ...Meal.subCategories,
   ];
-
+ // Daftar di perbarui otomatis saat ada resep baru
   @override
   void initState() {
     super.initState();
+    _selectedCategory = _categories.contains(widget.initialCategory)
+        ? widget.initialCategory
+        : 'All';
     _recipesFuture = _mealService.fetchDesserts();
+
+    // Dengarkan perubahan resep buatan pengguna.
+    RecipeService.instance.addListener(_onUserRecipesChanged);
   }
 
   @override
   void dispose() {
+    RecipeService.instance.removeListener(_onUserRecipesChanged);
     _searchController.dispose();
     super.dispose();
+  }
+
+  // Dipanggil setiap ada resep yang ditambah atau dihapus.
+  void _onUserRecipesChanged() {
+    if (mounted) setState(() {});
   }
 
   void _reloadRecipes() {
@@ -51,41 +67,30 @@ class _RecipeListPageState extends State<RecipeListPage> {
   }
 
   List<Meal> _filterRecipes(List<Meal> recipes) {
+    // gabungkan resep pengguna dengan resep dari API
     final query = _searchController.text.toLowerCase().trim();
 
-    return recipes.where((recipe) {
-      final name = recipe.name.toLowerCase();
-      final matchesSearch = name.contains(query);
+    // Resep buatan pengguna ditampilkan paling atas.
+    final allRecipes = [
+      ...RecipeService.instance.recipes,
+      ...recipes,
+    ];
 
-      bool matchesCategory;
-
-      switch (_selectedCategory) {
-        case 'Cake':
-          matchesCategory = name.contains('cake');
-          break;
-        case 'Cookies':
-          matchesCategory =
-              name.contains('cookie') || name.contains('biscuit');
-          break;
-        case 'Donut':
-          matchesCategory =
-              name.contains('donut') || name.contains('doughnut');
-          break;
-        case 'Pudding':
-          matchesCategory = name.contains('pudding');
-          break;
-        case 'Brownies':
-          matchesCategory = name.contains('brownie');
-          break;
-        default:
-          matchesCategory = true;
-      }
+    return allRecipes.where((recipe) {
+      final matchesSearch = recipe.name.toLowerCase().contains(query);
+      final matchesCategory = recipe.matchesCategory(_selectedCategory);
 
       return matchesSearch && matchesCategory;
     }).toList();
   }
-
+// Resep pengguna dibuka tanpa memanggil API
   Future<void> _openRecipeDetail(Meal recipe) async {
+    // Resep buatan pengguna tidak ada di TheMealDB.
+    if (recipe.isUserRecipe) {
+      openUserRecipeDetail(context, recipe);
+      return;
+    }
+
     try {
       final detail =
       await _mealService.fetchMealDetails(recipe.id);
@@ -426,11 +431,15 @@ class _RecipeCard extends StatelessWidget {
               flex: 6,
               child: Stack(
                 fit: StackFit.expand,
+                // Gambar di kartu resep
                 children: [
-                  Image.network(
-                    recipe.thumbnail,
-                    fit: BoxFit.cover,
-                    loadingBuilder:
+                  if (recipe.isUserRecipe)
+                    MealImage(path: recipe.thumbnail)
+                  else
+                    Image.network(
+                      recipe.thumbnail,
+                      fit: BoxFit.cover,
+                      loadingBuilder:
                         (context, child, loadingProgress) {
                       if (loadingProgress == null) {
                         return child;
@@ -457,10 +466,12 @@ class _RecipeCard extends StatelessWidget {
                       );
                     },
                   ),
-                  Positioned(
-                    top: 7,
-                    right: 7,
-                    child: Material(
+                  // sembunyikam tombol love ❤ unntuk resep buatan sendiri
+                  if (!recipe.isUserRecipe)
+                    Positioned(
+                      top: 7,
+                      right: 7,
+                      child: Material(
                       color: Colors.white,
                       shape: const CircleBorder(),
                       child: AnimatedBuilder(
@@ -503,9 +514,12 @@ class _RecipeCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Dessert',
-                      style: TextStyle(
+                    // Label kategori di kartu
+                    Text(
+                      recipe.isUserRecipe
+                          ? 'Resep Saya • ${recipe.category}'
+                          : 'Dessert',
+                      style: const TextStyle(
                         color: AppColors.brown,
                         fontSize: 11,
                       ),
