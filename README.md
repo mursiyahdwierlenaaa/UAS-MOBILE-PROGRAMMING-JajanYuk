@@ -39,7 +39,7 @@ Resep buatan sendiri dapat diubah (halaman Tambah Resep dalam mode **Edit Resep*
 
 ## Teknologi dan Package
 - **Flutter** dan **Dart** (Material 3)
-- **TheMealDB API** – sumber data resep (https://www.themealdb.com/api.php)
+- **TheMealDB API** – sumber data resep (https://www.themealdb.com/api/json/v1/1/filter.php?c=Dessert)
 - **MyMemory Translation API** – penerjemahan langkah memasak
 
 | Package | Fungsi |
