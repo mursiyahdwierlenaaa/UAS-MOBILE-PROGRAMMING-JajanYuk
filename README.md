@@ -10,6 +10,47 @@
 
 Aplikasi ini merupakan pengembangan dari tugas UTS. Pada UAS ditambahkan halaman dan fitur baru yang terintegrasi dengan aplikasi sebelumnya.
 
+## Tahap UTS (Versi Awal)
+
+### Fitur Utama
+1. **Beranda:** Menampilkan banner, kategori, dan rekomendasi dessert.
+2. **Daftar Resep:** Menampilkan, mencari, dan memfilter resep.
+3. **Detail Resep:** Menampilkan gambar, bahan, takaran, langkah memasak, terjemahan, dan tautan video jika tersedia.
+4. **Favorit:** Menyimpan resep yang disukai menggunakan `SharedPreferences`.
+5. **Tambah Resep:** Menyediakan formulir, pemilihan gambar, validasi, dan pratinjau resep.
+6. **Profil:** Menampilkan dan mengubah informasi profil sementara.
+7. **Navigasi:** Memudahkan perpindahan antarhalaman melalui menu navigasi bawah.
+
+### Struktur Folder (UTS)
+```text
+lib/
+├── core/
+│   └── app_colors.dart
+├── models/
+│   └── meal.dart
+├── pages/
+│   ├── add_recipe_page.dart
+│   ├── favorite_page.dart
+│   ├── home_page.dart
+│   ├── main_navigation_page.dart
+│   ├── profile_page.dart
+│   ├── recipe_detail_page.dart
+│   └── recipe_list_page.dart
+├── services/
+│   ├── favorite_service.dart
+│   ├── meal_service.dart
+│   └── translation_service.dart
+├── widgets/
+│   └── bottom_nav_bar.dart
+└── main.dart
+```
+
+### Teknologi yang Digunakan (UTS)
+Aplikasi menggunakan API untuk mengambil data resep dan layanan MyMemory untuk menerjemahkan langkah memasak. Favorit disimpan secara lokal. Pada tahap ini, fitur publikasi resep, penyimpanan profil permanen, dan autentikasi belum tersedia.
+
+---
+
+## Tahap UAS (Versi Terbaru)
 ## Fitur Utama
 1. **Beranda:** Resep Hari Ini dan rekomendasi yang diacak otomatis dari API, kategori dessert, dan ikon lonceng menuju Timer Masak.
 2. **Daftar Resep:** Daftar resep dari API dan resep buatan sendiri, dengan pencarian dan filter kategori.
